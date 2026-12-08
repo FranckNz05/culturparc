@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveSeatPrice, type PricingRule } from "@/lib/pricing";
 import { isSimulationEnabled } from "@/lib/payments";
 import { formatDayLong, formatTime } from "@/lib/utils";
+import { findSellableProducts, PRODUCT_CATEGORY_LABELS } from "@/lib/products";
 import { CheckoutForm, type SeatLineData } from "./checkout-form";
 import { CountdownNotice } from "./countdown-notice";
 
@@ -27,6 +28,7 @@ export default async function CheckoutPage({
         include: { seat: { include: { category: true } } },
         orderBy: { seat: { y: "asc" } },
       },
+      productLines: true,
     },
   });
 
@@ -76,6 +78,16 @@ export default async function CheckoutPage({
       prices,
     };
   });
+
+  const products = await findSellableProducts(booking.showtime.cinemaId);
+
+  // Quantites deja choisies si le client revient sur la page apres un echec
+  // de paiement : il ne doit pas tout ressaisir.
+  const previousQuantities = Object.fromEntries(
+    booking.productLines
+      .filter((l) => l.productId)
+      .map((l) => [l.productId as string, l.quantity]),
+  );
 
   const standardType =
     ticketTypes.find((t) => t.code === "STANDARD") ?? ticketTypes[0];
@@ -141,6 +153,16 @@ export default async function CheckoutPage({
               requiresProof: t.requiresProof,
             }))}
             defaultTicketTypeId={standardType.id}
+            products={products.map((p) => ({
+              id: p.id,
+              name: p.name,
+              description: p.description,
+              categoryLabel: PRODUCT_CATEGORY_LABELS[p.category],
+              price: p.price,
+              imageUrl: p.imageUrl,
+              maxQuantity: p.stock,
+            }))}
+            initialQuantities={previousQuantities}
           />
         )}
       </main>

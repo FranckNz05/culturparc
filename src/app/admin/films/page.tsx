@@ -1,13 +1,23 @@
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
-import { requireRole } from "@/auth";
+import { requirePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { requirePagePermission } from "@/lib/permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Poster } from "@/components/poster";
 import { formatDuration, slugify } from "@/lib/utils";
 import { MediaField } from "@/components/media-field";
 import { MediaUploadError, resolveMediaInput } from "@/lib/media";
+import { DeleteMovieForm, EditMovieForm } from "./movie-forms";
+
+/** Date au format du champ <input type="date">, en heure locale. */
+function toDateInput(date: Date | null): string {
+  if (!date) return "";
+  const m = (date.getMonth() + 1).toString().padStart(2, "0");
+  const d = date.getDate().toString().padStart(2, "0");
+  return `${date.getFullYear()}-${m}-${d}`;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +31,8 @@ const STATUS_LABELS: Record<string, string> = {
 async function createMovie(formData: FormData) {
   "use server";
 
-  const session = await requireRole("MANAGER");
-  if (!session) return;
+  const access = await requirePermission("FILMS");
+  if (!access) return;
 
   const title = String(formData.get("title") ?? "").trim();
   const durationMin = Number(formData.get("durationMin") ?? 0);
@@ -91,8 +101,8 @@ async function createMovie(formData: FormData) {
 async function toggleStatus(formData: FormData) {
   "use server";
 
-  const session = await requireRole("MANAGER");
-  if (!session) return;
+  const access = await requirePermission("FILMS");
+  if (!access) return;
 
   const id = String(formData.get("movieId") ?? "");
   const status = String(formData.get("status") ?? "");
@@ -112,6 +122,7 @@ const inputClass =
   "focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
 
 export default async function MoviesAdminPage() {
+  await requirePagePermission("FILMS");
   const movies = await prisma.movie.findMany({
     include: {
       _count: { select: { showtimes: { where: { startsAt: { gte: new Date() } } } } },
@@ -210,12 +221,13 @@ export default async function MoviesAdminPage() {
         <Button type="submit">Ajouter le film</Button>
       </form>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {movies.map((movie) => (
           <div
             key={movie.id}
-            className="flex gap-4 rounded-xl border border-ink-700 bg-ink-900 p-4"
+            className="rounded-xl border border-ink-700 bg-ink-900"
           >
+          <div className="flex gap-4 p-4">
             <Poster
               src={movie.posterUrl}
               title={movie.title}
@@ -260,6 +272,39 @@ export default async function MoviesAdminPage() {
                 </Button>
               </form>
             </div>
+          </div>
+
+          <details className="border-t border-ink-800">
+            <summary className="cursor-pointer select-none px-4 py-2 text-sm text-ink-300 hover:text-brand-400">
+              Modifier ou supprimer
+            </summary>
+            <div className="space-y-6 px-4 pb-4 pt-2">
+              <EditMovieForm
+                movie={{
+                  id: movie.id,
+                  title: movie.title,
+                  durationMin: movie.durationMin,
+                  director: movie.director,
+                  synopsis: movie.synopsis,
+                  cast: movie.cast,
+                  releaseDate: toDateInput(movie.releaseDate),
+                  minAge: movie.minAge,
+                  status: movie.status,
+                  featured: movie.featured,
+                  posterUrl: movie.posterUrl,
+                  trailerUrl: movie.trailerUrl,
+                  previewVideoUrl: movie.previewVideoUrl,
+                }}
+              />
+              <div className="border-t border-ink-800 pt-4">
+                <p className="mb-2 text-xs text-ink-400">
+                  Un film qui a deja des seances ne peut pas etre supprime :
+                  archivez-le pour le retirer du site.
+                </p>
+                <DeleteMovieForm movieId={movie.id} title={movie.title} />
+              </div>
+            </div>
+          </details>
           </div>
         ))}
       </div>

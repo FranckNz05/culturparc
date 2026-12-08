@@ -12,9 +12,9 @@ import { decodeTicketPayload, hashTicketCode, InvalidTicketCodeError } from "./q
 import type { ScanResult } from "@/generated/prisma/enums";
 
 /** Tolerance avant la seance : on laisse entrer une heure a l'avance. */
-const EARLY_ENTRY_MINUTES = 60;
+export const EARLY_ENTRY_MINUTES = 60;
 /** Apres ce delai depuis le debut, le billet n'ouvre plus la salle. */
-const LATE_ENTRY_MINUTES = 30;
+export const LATE_ENTRY_MINUTES = 30;
 
 export interface ScanOutcome {
   result: ScanResult;

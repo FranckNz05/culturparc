@@ -25,6 +25,36 @@ export class BookingFinalizationError extends Error {
  * l'operateur et le polling du navigateur peuvent arriver en meme temps.
  */
 export async function finalizeBooking(bookingId: string) {
+  try {
+    return await finalizeBookingOnce(bookingId);
+  } catch (error) {
+    // Deux finalisations simultanees (webhook et polling, ou deux onglets) :
+    // les deux transactions voient une commande sans billet, la seconde bute
+    // sur l'unicite siege/seance et s'annule entierement. Si la premiere a
+    // abouti, ce n'est pas un echec : on renvoie les billets qu'elle a emis.
+    if (isUniqueViolation(error)) {
+      const booking = await prisma.booking.findUnique({
+        where: { id: bookingId },
+        include: { tickets: true },
+      });
+      if (booking?.status === "PAID" && booking.tickets.length > 0) {
+        return booking.tickets;
+      }
+    }
+    throw error;
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "P2002"
+  );
+}
+
+async function finalizeBookingOnce(bookingId: string) {
   return prisma.$transaction(async (tx) => {
     const booking = await tx.booking.findUnique({
       where: { id: bookingId },
@@ -112,6 +142,27 @@ export async function finalizeBooking(bookingId: string) {
 
     // Les retenues ont joue leur role : les billets prennent le relais.
     await tx.seatHold.deleteMany({ where: { bookingId } });
+
+    // Sortie de stock des produits achetes. Le stock a ete verifie avant le
+    // paiement, mais une autre commande a pu passer entre-temps : on ne bloque
+    // pas une commande deja payee, on plafonne simplement le stock a zero.
+    const productLines = await tx.bookingProductLine.findMany({
+      where: { bookingId, productId: { not: null } },
+    });
+
+    for (const line of productLines) {
+      const decremented = await tx.product.updateMany({
+        where: { id: line.productId!, stock: { gte: line.quantity } },
+        data: { stock: { decrement: line.quantity } },
+      });
+
+      if (decremented.count === 0) {
+        await tx.product.updateMany({
+          where: { id: line.productId!, stock: { not: null } },
+          data: { stock: 0 },
+        });
+      }
+    }
 
     // Fidelite, uniquement pour les clients identifies.
     if (booking.userId) {

@@ -4,18 +4,97 @@ import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { MIN_PASSWORD_LENGTH } from "@/lib/constants";
-import { createUser, resetUserPassword, type UserState } from "./actions";
+import {
+  DEFAULT_PERMISSIONS,
+  PERMISSIONS,
+} from "@/lib/permission-list";
+import {
+  createUser,
+  resetUserPassword,
+  updateUserAccess,
+  type UserState,
+} from "./actions";
 
 const inputClass =
   "w-full rounded-lg border border-ink-600 bg-ink-850 px-3 py-2 text-sm text-ink-50 " +
   "placeholder:text-ink-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
 
 const ROLES = [
-  { value: "STAFF", label: "Controle d'acces", hint: "Scanne les billets a l'entree" },
-  { value: "MANAGER", label: "Responsable", hint: "Programme les seances et les tarifs de son site" },
-  { value: "ADMIN", label: "Administrateur", hint: "Acces complet, tous les sites" },
+  {
+    value: "STAFF",
+    label: "Personnel",
+    hint: "Seulement les acces coches ci-dessous, sur son site",
+  },
+  {
+    value: "MANAGER",
+    label: "Responsable de site",
+    hint: "Tous les acces de gestion de son site, ajustables ci-dessous",
+  },
+  { value: "ADMIN", label: "Administrateur", hint: "Tous les acces, tous les sites, et les comptes" },
   { value: "CUSTOMER", label: "Client", hint: "Compte de reservation, sans acces au back-office" },
 ];
+
+/** Cases a cocher des acces, reutilisees a la creation et a la modification. */
+function PermissionChecklist({
+  selected,
+  onToggle,
+  compact = false,
+}: {
+  selected: string[];
+  onToggle?: (key: string, checked: boolean) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div className={compact ? "grid gap-1.5 sm:grid-cols-2" : "grid gap-2 sm:grid-cols-2 lg:grid-cols-3"}>
+      {PERMISSIONS.map((p) => (
+        <label
+          key={p.key}
+          className="flex cursor-pointer items-start gap-2 rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 hover:border-ink-500"
+        >
+          <input
+            type="checkbox"
+            name="permissions"
+            value={p.key}
+            {...(onToggle
+              ? {
+                  checked: selected.includes(p.key),
+                  onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                    onToggle(p.key, e.target.checked),
+                }
+              : { defaultChecked: selected.includes(p.key) })}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-brand-500"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm text-ink-50">{p.label}</span>
+            {!compact && (
+              <span className="block text-xs text-ink-400">{p.description}</span>
+            )}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** Acces d'un compte existant, modifiables par un administrateur. */
+export function AccessForm({
+  userId,
+  permissions,
+}: {
+  userId: string;
+  permissions: string[];
+}) {
+  const [state, formAction] = useActionState<UserState, FormData>(updateUserAccess, {});
+
+  return (
+    <form action={formAction} className="space-y-3">
+      <input type="hidden" name="userId" value={userId} />
+      <PermissionChecklist selected={permissions} compact />
+      <Feedback state={state} />
+      <Submit label="Enregistrer les acces" pendingLabel="Enregistrement..." />
+    </form>
+  );
+}
 
 function Submit({ label, pendingLabel }: { label: string; pendingLabel: string }) {
   const { pending } = useFormStatus();
@@ -64,6 +143,7 @@ export function NewUserForm({
 }) {
   const [state, formAction] = useActionState<UserState, FormData>(createUser, {});
   const [role, setRole] = useState("STAFF");
+  const [permissions, setPermissions] = useState<string[]>(DEFAULT_PERMISSIONS.STAFF);
   const [password, setPassword] = useState("");
 
   // Un administrateur voit tous les sites ; un client n'en depend d'aucun.
@@ -109,7 +189,10 @@ export function NewUserForm({
           <select
             name="role"
             value={role}
-            onChange={(e) => setRole(e.target.value)}
+            onChange={(e) => {
+              setRole(e.target.value);
+              setPermissions(DEFAULT_PERMISSIONS[e.target.value] ?? []);
+            }}
             className={inputClass}
           >
             {ROLES.map((r) => (
@@ -166,6 +249,24 @@ export function NewUserForm({
           </span>
         </div>
       </div>
+
+      {needsCinema && (
+        <fieldset className="space-y-2">
+          <legend className="text-sm text-ink-100">Acces au back-office</legend>
+          <p className="text-xs text-ink-400">
+            Cochez uniquement ce dont la personne a besoin. Un agent du comptoir
+            n&apos;a que &laquo; Controle et retrait &raquo;.
+          </p>
+          <PermissionChecklist
+            selected={permissions}
+            onToggle={(key, checked) =>
+              setPermissions((prev) =>
+                checked ? [...prev, key] : prev.filter((k) => k !== key),
+              )
+            }
+          />
+        </fieldset>
+      )}
 
       <Feedback state={state} />
 

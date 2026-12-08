@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireRole } from "@/auth";
+import { canActOnCinema, requirePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 const seatSchema = z.object({
@@ -49,8 +49,8 @@ export async function saveSeatPlan(
   _prev: SeatPlanState,
   formData: FormData,
 ): Promise<SeatPlanState> {
-  const session = await requireRole("MANAGER");
-  if (!session) return { error: "Acces refuse." };
+  const access = await requirePermission("SALLES");
+  if (!access) return { error: "Acces refuse." };
 
   let raw: unknown;
   try {
@@ -87,9 +87,7 @@ export async function saveSeatPlan(
 
   // Un responsable ne touche qu'aux salles de son cinema.
   if (
-    session.user.role === "MANAGER" &&
-    session.user.cinemaId &&
-    auditorium.cinemaId !== session.user.cinemaId
+    !canActOnCinema(access, auditorium.cinemaId)
   ) {
     return { error: "Cette salle appartient a un autre cinema." };
   }
@@ -238,8 +236,8 @@ export async function updateAuditoriumInfo(
   _prev: AuditoriumInfoState,
   formData: FormData,
 ): Promise<AuditoriumInfoState> {
-  const session = await requireRole("MANAGER");
-  if (!session) return { error: "Acces refuse." };
+  const access = await requirePermission("SALLES");
+  if (!access) return { error: "Acces refuse." };
 
   const parsed = infoSchema.safeParse({
     auditoriumId: formData.get("auditoriumId"),
@@ -259,9 +257,7 @@ export async function updateAuditoriumInfo(
   if (!auditorium) return { error: "Salle introuvable." };
 
   if (
-    session.user.role === "MANAGER" &&
-    session.user.cinemaId &&
-    auditorium.cinemaId !== session.user.cinemaId
+    !canActOnCinema(access, auditorium.cinemaId)
   ) {
     return { error: "Cette salle appartient a un autre cinema." };
   }
@@ -307,8 +303,8 @@ export async function deleteAuditorium(
   _prev: AuditoriumInfoState,
   formData: FormData,
 ): Promise<AuditoriumInfoState> {
-  const session = await requireRole("MANAGER");
-  if (!session) return { error: "Acces refuse." };
+  const access = await requirePermission("SALLES");
+  if (!access) return { error: "Acces refuse." };
 
   const parsed = deleteAuditoriumSchema.safeParse({
     auditoriumId: formData.get("auditoriumId"),
@@ -323,9 +319,7 @@ export async function deleteAuditorium(
   if (!auditorium) return { error: "Salle introuvable." };
 
   if (
-    session.user.role === "MANAGER" &&
-    session.user.cinemaId &&
-    auditorium.cinemaId !== session.user.cinemaId
+    !canActOnCinema(access, auditorium.cinemaId)
   ) {
     return { error: "Cette salle appartient a un autre cinema." };
   }

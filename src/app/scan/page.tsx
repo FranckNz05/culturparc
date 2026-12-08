@@ -1,6 +1,11 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { requireRole } from "@/auth";
+import {
+  getStaffAccess,
+  redirectOutsider,
+  requirePermission,
+  scopedCinemaId,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { Logo } from "@/components/logo";
 import { formatTime } from "@/lib/utils";
@@ -9,11 +14,11 @@ import { Scanner } from "./scanner";
 export const dynamic = "force-dynamic";
 
 export default async function ScanPage({ searchParams }: PageProps<"/scan">) {
-  const session = await requireRole("STAFF");
+  const staff = await getStaffAccess();
+  if (!staff) return redirectOutsider("/scan");
 
-  if (!session) {
-    redirect("/connexion?callbackUrl=/scan");
-  }
+  const session = await requirePermission("CONTROLE");
+  if (!session) redirect("/admin?refuse=1");
 
   const { showtime: showtimeParam } = await searchParams;
   const showtimeId =
@@ -29,7 +34,7 @@ export default async function ScanPage({ searchParams }: PageProps<"/scan">) {
     where: {
       startsAt: { gte: windowStart, lte: windowEnd },
       status: "SCHEDULED",
-      ...(session.user.cinemaId ? { cinemaId: session.user.cinemaId } : {}),
+      ...(scopedCinemaId(session) ? { cinemaId: scopedCinemaId(session)! } : {}),
     },
     include: { movie: true, auditorium: true },
     orderBy: { startsAt: "asc" },
@@ -48,7 +53,7 @@ export default async function ScanPage({ searchParams }: PageProps<"/scan">) {
               Controle d&apos;acces
             </p>
             <p className="truncate text-xs text-ink-400">
-              {session.user.name}
+              {session.name}
             </p>
           </div>
         </div>

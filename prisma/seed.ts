@@ -530,6 +530,30 @@ async function main() {
   console.log(`  ${plans.length} formules d'abonnement`);
 
   // -------------------------------------------------------------------------
+  // Produits vendus avec les billets
+  // -------------------------------------------------------------------------
+  // Les produits n'ont pas de cle naturelle : on ne les cree qu'une fois, pour
+  // ne pas dupliquer le catalogue a chaque relance ni ecraser les prix reels.
+  const productCount = await prisma.product.count();
+
+  if (productCount === 0) {
+    const products = [
+      { name: "Pop-corn moyen", category: "SNACK", price: 1500, description: "Sucre ou sale.", sortOrder: 1 },
+      { name: "Pop-corn grand", category: "SNACK", price: 2500, description: "Sucre ou sale, a partager.", sortOrder: 2 },
+      { name: "Soda 50 cl", category: "DRINK", price: 1000, description: "Coca-Cola, Fanta ou Sprite.", sortOrder: 3 },
+      { name: "Eau minerale 50 cl", category: "DRINK", price: 500, sortOrder: 4 },
+      { name: "Menu Duo", category: "MENU", price: 4500, description: "1 grand pop-corn et 2 sodas.", sortOrder: 5 },
+      { name: "Lunettes 3D", category: "ACCESSORY", price: 1000, description: "A garder, pour les seances 3D.", sortOrder: 6 },
+      { name: "Masque Culture Parc", category: "ACCESSORY", price: 2000, stock: 50, sortOrder: 7 },
+    ] as const;
+
+    await prisma.product.createMany({ data: products.map((p) => ({ ...p })) });
+    console.log(`  ${products.length} produits`);
+  } else {
+    console.log(`  Produits deja renseignes (${productCount}), ignores`);
+  }
+
+  // -------------------------------------------------------------------------
   // Comptes de demonstration
   // -------------------------------------------------------------------------
   const adminPassword = await bcrypt.hash("CultureParc2026!", 10);
@@ -554,10 +578,27 @@ async function main() {
       passwordHash: adminPassword,
       role: "STAFF",
       cinemaId: cinemas[0].id,
+      // Le comptoir valide les codes et remet les produits, rien d'autre.
+      permissions: ["CONTROLE"],
     },
   });
 
-  console.log("  2 comptes de demonstration (mot de passe : CultureParc2026!)");
+  await prisma.user.upsert({
+    where: { email: "programmation@cultureparc.cg" },
+    update: {},
+    create: {
+      email: "programmation@cultureparc.cg",
+      name: "Programmation Mfoa",
+      passwordHash: adminPassword,
+      role: "STAFF",
+      cinemaId: cinemas[0].id,
+      // Programme les films et les seances, sans voir les recettes ni valider
+      // de billets.
+      permissions: ["FILMS", "SEANCES"],
+    },
+  });
+
+  console.log("  3 comptes de demonstration (mot de passe : CultureParc2026!)");
   console.log("Termine.");
 }
 

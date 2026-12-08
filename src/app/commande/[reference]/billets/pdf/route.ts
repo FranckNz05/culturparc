@@ -17,6 +17,7 @@ export async function GET(
         include: { seat: true, ticketType: true },
         orderBy: [{ seat: { y: "asc" } }, { seat: { x: "asc" } }],
       },
+      productLines: { orderBy: { name: "asc" } },
     },
   });
 
@@ -32,6 +33,12 @@ export async function GET(
     startsAt: booking.showtime.startsAt,
     format: booking.showtime.format,
     language: booking.showtime.language,
+    total: booking.total,
+    products: booking.productLines.map((l) => ({
+      name: l.name,
+      quantity: l.quantity,
+      amount: l.unitPrice * l.quantity,
+    })),
     tickets: booking.tickets.map((t) => ({
       seatLabel: `${t.seat.rowLabel}${t.seat.number}`,
       ticketTypeName: t.ticketType.name,

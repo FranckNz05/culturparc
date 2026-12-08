@@ -1,9 +1,12 @@
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/auth";
+import { requirePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { requirePagePermission } from "@/lib/permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatFcfa } from "@/lib/utils";
+import Link from "next/link";
+import { EditRuleForm } from "./rule-forms";
 
 export const dynamic = "force-dynamic";
 
@@ -27,8 +30,8 @@ function timeToMinute(value: string): number | null {
 async function createRule(formData: FormData) {
   "use server";
 
-  const session = await requireRole("MANAGER");
-  if (!session) return;
+  const access = await requirePermission("TARIFS");
+  if (!access) return;
 
   const label = String(formData.get("label") ?? "").trim();
   const ticketTypeId = String(formData.get("ticketTypeId") ?? "");
@@ -62,8 +65,8 @@ async function createRule(formData: FormData) {
 async function toggleRule(formData: FormData) {
   "use server";
 
-  const session = await requireRole("MANAGER");
-  if (!session) return;
+  const access = await requirePermission("TARIFS");
+  if (!access) return;
 
   const id = String(formData.get("ruleId") ?? "");
   if (!id) return;
@@ -83,7 +86,12 @@ const inputClass =
   "w-full rounded-lg border border-ink-600 bg-ink-850 px-3 py-2 text-sm text-ink-50 " +
   "focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
 
-export default async function PricingAdminPage() {
+export default async function PricingAdminPage({
+  searchParams,
+}: PageProps<"/admin/tarifs">) {
+  await requirePagePermission("TARIFS");
+  const { modifier } = await searchParams;
+  const editId = typeof modifier === "string" ? modifier : null;
   const [rules, ticketTypes, cinemas, movies, categories] = await Promise.all([
     prisma.priceRule.findMany({
       include: {
@@ -107,6 +115,23 @@ export default async function PricingAdminPage() {
     }),
   ]);
 
+  const editing = editId ? rules.find((r) => r.id === editId) : undefined;
+
+  // Une regle peut viser un film archive, absent de la liste courante : on
+  // l'ajoute, sinon l'enregistrer la rendrait silencieusement valable partout.
+  const movieOptions = movies.map((m) => ({ value: m.id, label: m.title }));
+  if (editing?.movieId && !movies.some((m) => m.id === editing.movieId)) {
+    movieOptions.push({
+      value: editing.movieId,
+      label: `${editing.movie?.title ?? "Film"} (archive)`,
+    });
+  }
+
+  const hhmm = (minute: number | null) =>
+    minute === null
+      ? ""
+      : `${Math.floor(minute / 60).toString().padStart(2, "0")}:${(minute % 60).toString().padStart(2, "0")}`;
+
   return (
     <div className="space-y-8">
       <div>
@@ -117,6 +142,32 @@ export default async function PricingAdminPage() {
           augmente du supplement de categorie.
         </p>
       </div>
+
+      {editing && (
+        <EditRuleForm
+          key={editing.id}
+          rule={{
+            id: editing.id,
+            label: editing.label,
+            ticketTypeId: editing.ticketTypeId,
+            amount: editing.amount,
+            priority: editing.priority,
+            cinemaId: editing.cinemaId,
+            movieId: editing.movieId,
+            seatCategoryId: editing.seatCategoryId,
+            daysOfWeek: editing.daysOfWeek,
+            startTime: hhmm(editing.startMinute),
+            endTime: hhmm(editing.endMinute),
+          }}
+          ticketTypes={ticketTypes.map((t) => ({ value: t.id, label: t.name }))}
+          cinemas={cinemas.map((c) => ({ value: c.id, label: c.name }))}
+          movies={movieOptions}
+          categories={categories.map((c) => ({
+            value: c.id,
+            label: `${c.cinema.name} - ${c.name}`,
+          }))}
+        />
+      )}
 
       <form
         action={createRule}
@@ -290,12 +341,20 @@ export default async function PricingAdminPage() {
                   </td>
                   <td className="px-4 py-3 text-ink-300">{rule.priority}</td>
                   <td className="px-4 py-3 text-right">
-                    <form action={toggleRule}>
-                      <input type="hidden" name="ruleId" value={rule.id} />
-                      <Button type="submit" variant="ghost" size="sm">
-                        {rule.active ? "Desactiver" : "Activer"}
-                      </Button>
-                    </form>
+                    <div className="flex items-center justify-end gap-1">
+                      <Link
+                        href={`/admin/tarifs?modifier=${rule.id}`}
+                        className="rounded-lg px-3 py-1.5 text-sm text-brand-400 hover:bg-ink-800"
+                      >
+                        Modifier
+                      </Link>
+                      <form action={toggleRule}>
+                        <input type="hidden" name="ruleId" value={rule.id} />
+                        <Button type="submit" variant="ghost" size="sm">
+                          {rule.active ? "Desactiver" : "Activer"}
+                        </Button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               );

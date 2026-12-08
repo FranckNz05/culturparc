@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireRole } from "@/auth";
+import { canActOnCinema, requireAdmin, requirePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { slugify } from "@/lib/utils";
 
@@ -32,7 +32,7 @@ export async function createSite(
   formData: FormData,
 ): Promise<SiteState> {
   // Ouvrir une ville engage la marque : reserve aux administrateurs.
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) return { error: "Seul un administrateur peut ouvrir un site." };
 
   const parsed = siteSchema.safeParse({
@@ -95,8 +95,8 @@ export async function createAuditorium(
   _prev: SiteState,
   formData: FormData,
 ): Promise<SiteState> {
-  const session = await requireRole("MANAGER");
-  if (!session) return { error: "Acces refuse." };
+  const access = await requirePermission("SALLES");
+  if (!access) return { error: "Acces refuse." };
 
   const parsed = auditoriumSchema.safeParse({
     cinemaId: formData.get("cinemaId"),
@@ -113,9 +113,7 @@ export async function createAuditorium(
   const input = parsed.data;
 
   if (
-    session.user.role === "MANAGER" &&
-    session.user.cinemaId &&
-    input.cinemaId !== session.user.cinemaId
+    !canActOnCinema(access, input.cinemaId)
   ) {
     return { error: "Ce site ne releve pas de votre cinema." };
   }
@@ -147,7 +145,7 @@ export async function createAuditorium(
 }
 
 export async function toggleSite(formData: FormData): Promise<void> {
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) return;
 
   const id = String(formData.get("cinemaId") ?? "");
@@ -179,7 +177,7 @@ export async function updateSite(
   _prev: SiteState,
   formData: FormData,
 ): Promise<SiteState> {
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) return { error: "Seul un administrateur peut modifier un site." };
 
   const parsed = updateSiteSchema.safeParse({
@@ -238,7 +236,7 @@ export async function deleteSite(
   _prev: SiteState,
   formData: FormData,
 ): Promise<SiteState> {
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) return { error: "Seul un administrateur peut supprimer un site." };
 
   const parsed = deleteSiteSchema.safeParse({

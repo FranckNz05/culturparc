@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
-import { auth, signOut, hasRole } from "@/auth";
+import { auth, signOut } from "@/auth";
+import { can, firstAllowedPage, getStaffAccess } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -38,6 +39,8 @@ export default async function AccountPage() {
       </>
     );
   }
+
+  const staff = await getStaffAccess();
 
   const [bookings, subscriptions] = await Promise.all([
     prisma.booking.findMany({
@@ -86,12 +89,14 @@ export default async function AccountPage() {
         </div>
 
         {/* Acces reserves au personnel */}
-        {hasRole(session.user.role, "STAFF") && (
+        {staff && (can(staff, "CONTROLE") || firstAllowedPage(staff)) && (
           <div className="mt-6 flex flex-wrap gap-3 rounded-xl border border-brand-500/40 bg-brand-500/5 p-4">
-            <ButtonLink href="/scan" size="sm">
-              Controle d&apos;acces
-            </ButtonLink>
-            {hasRole(session.user.role, "MANAGER") && (
+            {can(staff, "CONTROLE") && (
+              <ButtonLink href="/scan" size="sm">
+                Controle d&apos;acces
+              </ButtonLink>
+            )}
+            {firstAllowedPage(staff) && (
               <ButtonLink href="/admin" variant="secondary" size="sm">
                 Administration
               </ButtonLink>

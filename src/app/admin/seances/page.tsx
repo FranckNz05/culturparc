@@ -1,5 +1,5 @@
-import { requireRole } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePagePermission, scopedCinemaId } from "@/lib/permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDayLong, formatFcfa, formatTime } from "@/lib/utils";
@@ -10,11 +10,9 @@ import { DeleteShowtimeButton } from "./delete-showtime-button";
 export const dynamic = "force-dynamic";
 
 export default async function ShowtimesAdminPage() {
-  const session = await requireRole("MANAGER");
+  const access = await requirePagePermission("SEANCES");
   const cinemaFilter =
-    session?.user.role === "MANAGER" && session.user.cinemaId
-      ? { cinemaId: session.user.cinemaId }
-      : {};
+    scopedCinemaId(access) ? { cinemaId: scopedCinemaId(access)! } : {};
 
   const [movies, auditoriums, showtimes] = await Promise.all([
     prisma.movie.findMany({

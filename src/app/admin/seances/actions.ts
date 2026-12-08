@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireRole } from "@/auth";
+import { canActOnCinema, requirePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { notifyShowtimeCancelled } from "@/lib/notifications";
 
@@ -29,8 +29,8 @@ export async function createShowtime(
   _prev: ShowtimeState,
   formData: FormData,
 ): Promise<ShowtimeState> {
-  const session = await requireRole("MANAGER");
-  if (!session) return { error: "Acces refuse." };
+  const access = await requirePermission("SEANCES");
+  if (!access) return { error: "Acces refuse." };
 
   const parsed = schema.safeParse({
     movieId: formData.get("movieId"),
@@ -63,9 +63,7 @@ export async function createShowtime(
   if (!auditorium) return { error: "Salle introuvable." };
 
   if (
-    session.user.role === "MANAGER" &&
-    session.user.cinemaId &&
-    auditorium.cinemaId !== session.user.cinemaId
+    !canActOnCinema(access, auditorium.cinemaId)
   ) {
     return { error: "Cette salle appartient a un autre cinema." };
   }
@@ -115,8 +113,8 @@ export async function createShowtime(
 }
 
 export async function cancelShowtime(formData: FormData): Promise<void> {
-  const session = await requireRole("MANAGER");
-  if (!session) return;
+  const access = await requirePermission("SEANCES");
+  if (!access) return;
 
   const id = String(formData.get("showtimeId") ?? "");
   if (!id) return;
@@ -174,8 +172,8 @@ export async function deleteShowtime(
   _prev: DeleteShowtimeState,
   formData: FormData,
 ): Promise<DeleteShowtimeState> {
-  const session = await requireRole("MANAGER");
-  if (!session) return { error: "Acces refuse." };
+  const access = await requirePermission("SEANCES");
+  if (!access) return { error: "Acces refuse." };
 
   const id = String(formData.get("showtimeId") ?? "");
   if (!id) return { error: "Seance introuvable." };
@@ -191,9 +189,7 @@ export async function deleteShowtime(
   if (!showtime) return { error: "Seance introuvable." };
 
   if (
-    session.user.role === "MANAGER" &&
-    session.user.cinemaId &&
-    showtime.auditorium.cinemaId !== session.user.cinemaId
+    !canActOnCinema(access, showtime.auditorium.cinemaId)
   ) {
     return { error: "Cette seance appartient a un autre cinema." };
   }

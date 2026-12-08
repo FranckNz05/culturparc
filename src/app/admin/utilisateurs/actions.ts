@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { auth, requireRole } from "@/auth";
+import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/permissions";
 import { isValidCongoPhone, toE164 } from "@/lib/phone";
 import { MIN_PASSWORD_LENGTH } from "@/lib/constants";
+import { parsePermissions } from "@/lib/permission-list";
 
 const createSchema = z.object({
   name: z.string().trim().min(2, "Indiquez le nom de la personne."),
@@ -33,7 +35,7 @@ export async function createUser(
   _prev: UserState,
   formData: FormData,
 ): Promise<UserState> {
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) return { error: "Seul un administrateur peut creer un compte." };
 
   const parsed = createSchema.safeParse({
@@ -64,6 +66,15 @@ export async function createUser(
     return { error: "Choisissez le cinema de rattachement." };
   }
 
+  // Un administrateur a tous les acces d'office et un client aucun : seuls les
+  // comptes du personnel portent une liste d'acces.
+  const isPersonnel = input.role === "STAFF" || input.role === "MANAGER";
+  const permissions = isPersonnel ? parsePermissions(formData.getAll("permissions")) : [];
+
+  if (isPersonnel && permissions.length === 0) {
+    return { error: "Cochez au moins un acces pour ce compte du personnel." };
+  }
+
   await prisma.user.create({
     data: {
       name: input.name,
@@ -71,6 +82,7 @@ export async function createUser(
       phone: input.phone ? toE164(input.phone) : null,
       role: input.role,
       cinemaId,
+      permissions,
       passwordHash: await bcrypt.hash(input.password, 10),
     },
   });
@@ -89,7 +101,7 @@ const roleSchema = z.object({
 });
 
 export async function updateUserRole(formData: FormData): Promise<void> {
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) return;
 
   const parsed = roleSchema.safeParse({
@@ -102,17 +114,64 @@ export async function updateUserRole(formData: FormData): Promise<void> {
 
   // Un administrateur ne peut pas se retirer ses propres droits : ce serait le
   // moyen le plus simple de se verrouiller dehors, sans recours.
-  if (parsed.data.userId === session.user.id) return;
+  if (parsed.data.userId === session.userId) return;
 
   await prisma.user.update({
     where: { id: parsed.data.userId },
     data: {
       role: parsed.data.role,
       cinemaId: parsed.data.role === "ADMIN" ? null : parsed.data.cinemaId || null,
+      // Un compte repasse client perd ses acces : les lui rendre plus tard
+      // doit etre un choix explicite, pas un reste oublie.
+      ...(parsed.data.role === "CUSTOMER" ? { permissions: [] } : {}),
     },
   });
 
   revalidatePath("/admin/utilisateurs");
+}
+
+/**
+ * Acces d'un compte du personnel, coches un par un.
+ *
+ * Pris en compte des la page suivante de la personne : les droits sont relus
+ * en base a chaque verification, pas depuis sa session.
+ */
+export async function updateUserAccess(
+  _prev: UserState,
+  formData: FormData,
+): Promise<UserState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Seul un administrateur peut modifier les acces." };
+
+  const userId = String(formData.get("userId") ?? "");
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { name: true, role: true },
+  });
+
+  if (!user) return { error: "Compte introuvable." };
+
+  if (user.role !== "STAFF" && user.role !== "MANAGER") {
+    return {
+      error:
+        user.role === "ADMIN"
+          ? "Un administrateur a tous les acces d'office."
+          : "Passez d'abord ce compte en personnel.",
+    };
+  }
+
+  const permissions = parsePermissions(formData.getAll("permissions"));
+
+  await prisma.user.update({ where: { id: userId }, data: { permissions } });
+
+  revalidatePath("/admin/utilisateurs");
+
+  return {
+    success:
+      permissions.length === 0
+        ? `${user.name} n'a plus aucun acces au back-office.`
+        : `Acces de ${user.name} enregistres (${permissions.length}).`,
+  };
 }
 
 const resetSchema = z.object({
@@ -125,7 +184,7 @@ export async function resetUserPassword(
   _prev: UserState,
   formData: FormData,
 ): Promise<UserState> {
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) return { error: "Acces refuse." };
 
   const parsed = resetSchema.safeParse({

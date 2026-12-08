@@ -22,6 +22,7 @@ export default async function TicketsPage({
         include: { seat: true, ticketType: true },
         orderBy: [{ seat: { y: "asc" } }, { seat: { x: "asc" } }],
       },
+      productLines: { orderBy: { name: "asc" } },
     },
   });
 
@@ -63,6 +64,15 @@ export default async function TicketsPage({
       }),
     ),
   );
+
+  // Code de la commande entiere : le personnel le scanne ou le saisit au
+  // comptoir pour voir les places et remettre les produits achetes.
+  const orderQr = await QRCode.toDataURL(booking.reference, {
+    errorCorrectionLevel: "M",
+    margin: 1,
+    width: 320,
+    color: { dark: "#08080b", light: "#ffffff" },
+  });
 
   const { showtime } = booking;
 
@@ -109,6 +119,69 @@ export default async function TicketsPage({
             </p>
           </div>
         )}
+
+        <section className="mb-8 overflow-hidden rounded-2xl border border-brand-500/50 bg-ink-900">
+          <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center">
+            <div className="mx-auto shrink-0 rounded-xl bg-white p-2.5 sm:mx-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={orderQr}
+                alt={`Code QR de la commande ${booking.reference}`}
+                width={144}
+                height={144}
+                className="h-36 w-36"
+              />
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
+              <div>
+                <p className="text-xs uppercase tracking-widest text-ink-400">
+                  Code de commande
+                </p>
+                <p className="font-mono text-3xl font-bold tracking-wider text-brand-400">
+                  {booking.reference}
+                </p>
+                <p className="mt-1 text-sm text-ink-300">
+                  A presenter au comptoir : il donne acces a vos{" "}
+                  {booking.tickets.length} place
+                  {booking.tickets.length > 1 ? "s" : ""}
+                  {booking.productLines.length > 0 && " et a vos produits"}.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-1.5 sm:justify-start">
+                {booking.tickets.map((t) => (
+                  <Badge key={t.id} tone="brand">
+                    {t.seat.rowLabel}
+                    {t.seat.number}
+                  </Badge>
+                ))}
+              </div>
+
+              {booking.productLines.length > 0 && (
+                <ul className="space-y-1 text-sm">
+                  {booking.productLines.map((line) => (
+                    <li
+                      key={line.id}
+                      className="flex justify-between gap-3 text-ink-200"
+                    >
+                      <span>
+                        {line.quantity} &times; {line.name}
+                      </span>
+                      <span className="text-ink-400">
+                        {formatFcfa(line.unitPrice * line.quantity)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <h2 className="mb-3 font-display text-xl text-ink-50">
+          Billets par place
+        </h2>
 
         <div className="space-y-5">
           {booking.tickets.map((ticket, index) => (

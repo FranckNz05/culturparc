@@ -78,6 +78,29 @@ dernier chiffre du numero payeur choisit le scenario :
 Passez la variable a `"false"` le jour ou les identifiants operateurs sont
 renseignes, sans quoi aucun encaissement reel n'a lieu.
 
+## Deploiement sur Vercel
+
+`vercel.json` remplace la commande de build par `scripts/vercel-build.mjs`, et
+place les fonctions a Francfort (`fra1`), au plus pres de l'Afrique centrale.
+
+1. Importer le depot dans Vercel (preset Next.js, racine `./`).
+2. Creer la base : onglet **Storage**, Neon, region Francfort, puis la relier au
+   projet. Neon injecte `DATABASE_URL` (pooler) et `DATABASE_URL_UNPOOLED`
+   (connexion directe, utilisee par les migrations).
+3. Renseigner les autres variables (voir `render.yaml`) : `AUTH_SECRET`,
+   `AUTH_TRUST_HOST=true`, `TICKET_QR_SECRET` (`openssl rand -hex 32`, a ne
+   jamais changer ensuite), `PAYMENT_SIMULATION=true`, `SEAT_HOLD_MINUTES=10`,
+   `DATABASE_POOL_MAX=3`.
+4. Deployer. Le build de production applique les migrations et amorce une base
+   vide ; une preview n'y touche pas.
+
+`TZ` est reservee par Vercel : le fuseau de Brazzaville est fixe dans
+`src/instrumentation.ts` (modifiable avec `APP_TIMEZONE`). `NEXT_PUBLIC_APP_URL`
+est facultative : a defaut, l'adresse de production de Vercel est utilisee.
+
+Limite a connaitre : Vercel refuse les requetes de plus de 4,5 Mo. Un extrait
+video plus lourd doit etre heberge ailleurs et colle sous forme d'URL.
+
 ## Deploiement sur Render
 
 Le fichier `render.yaml` decrit le service web et la base. Depuis Render :

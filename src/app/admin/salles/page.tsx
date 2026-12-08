@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { requireRole } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePagePermission, scopedCinemaId } from "@/lib/permissions";
 import { Badge } from "@/components/ui/badge";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +13,11 @@ const SCREEN_LABELS: Record<string, string> = {
 };
 
 export default async function AuditoriumsPage() {
-  const session = await requireRole("MANAGER");
+  const access = await requirePagePermission("SALLES");
 
   const cinemas = await prisma.cinema.findMany({
     where:
-      session?.user.role === "MANAGER" && session.user.cinemaId
-        ? { id: session.user.cinemaId }
-        : {},
+      scopedCinemaId(access) ? { id: scopedCinemaId(access)! } : {},
     include: {
       auditoriums: {
         include: {

@@ -7,6 +7,7 @@ import { getGateway } from "@/lib/payments";
 import { isValidCongoPhone, toE164 } from "@/lib/phone";
 import { computeDiscount, resolveSeatPrice, type PricingRule } from "@/lib/pricing";
 import { toAlphanumericReference } from "@/lib/utils";
+import { findSellableProducts, MAX_PRODUCT_QUANTITY } from "@/lib/products";
 
 const schema = z.object({
   reference: z.string().min(1),
@@ -174,7 +175,53 @@ export async function confirmAndPay(
     promoCodeId = promo.id;
   }
 
-  const total = Math.max(0, subtotal - discount);
+  // ---------------------------------------------------------------------
+  // Produits (snacks, boissons, accessoires)
+  // ---------------------------------------------------------------------
+  // Le prix vient toujours de la base : la quantite est la seule donnee du
+  // client qu'on retient.
+  const sellable = await findSellableProducts(booking.showtime.cinemaId);
+
+  const productLines: {
+    productId: string;
+    name: string;
+    unitPrice: number;
+    quantity: number;
+  }[] = [];
+
+  for (const product of sellable) {
+    const raw = Number(formData.get(`product_${product.id}`) ?? 0);
+    const quantity = Number.isInteger(raw) ? raw : 0;
+
+    if (quantity <= 0) continue;
+
+    if (quantity > MAX_PRODUCT_QUANTITY) {
+      return {
+        error: `${MAX_PRODUCT_QUANTITY} ${product.name} au maximum par commande.`,
+      };
+    }
+
+    if (product.stock !== null && quantity > product.stock) {
+      return {
+        error: `Il ne reste que ${product.stock} ${product.name}. Ajustez la quantite.`,
+      };
+    }
+
+    productLines.push({
+      productId: product.id,
+      name: product.name,
+      unitPrice: product.price,
+      quantity,
+    });
+  }
+
+  const productsTotal = productLines.reduce(
+    (sum, l) => sum + l.unitPrice * l.quantity,
+    0,
+  );
+
+  // La remise du code promo porte sur les billets, pas sur les produits.
+  const total = Math.max(0, subtotal - discount) + productsTotal;
 
   // ---------------------------------------------------------------------
   // Enregistrement du panier fige, puis appel a l'operateur
@@ -185,11 +232,19 @@ export async function confirmAndPay(
       data: lines.map((l) => ({ ...l, bookingId: booking.id })),
     });
 
+    await tx.bookingProductLine.deleteMany({ where: { bookingId: booking.id } });
+    if (productLines.length > 0) {
+      await tx.bookingProductLine.createMany({
+        data: productLines.map((l) => ({ ...l, bookingId: booking.id })),
+      });
+    }
+
     await tx.booking.update({
       where: { id: booking.id },
       data: {
         subtotal,
         discount,
+        productsTotal,
         total,
         promoCodeId,
         guestName: input.fullName,

@@ -21,6 +21,21 @@ enum Role {
   ADMIN // acces complet
 }
 
+/**
+ * Acces au back-office, accordes compte par compte. Un administrateur les a
+ * tous d'office ; le reste du personnel n'a que ceux qui lui sont coches. On
+ * separe ainsi le controle des billets de la programmation ou des tarifs.
+ */
+enum Permission {
+  CONTROLE // valider les entrees et remettre les produits au comptoir
+  COMMANDES // consulter commandes, paiements et recettes
+  SEANCES // programmer et annuler des seances
+  FILMS // catalogue des films
+  PRODUITS // snacks, boissons, accessoires
+  TARIFS // regles de prix
+  SALLES // salles et plans de sieges
+}
+
 model User {
   id           String    @id @default(cuid())
   email        String?   @unique
@@ -28,6 +43,7 @@ model User {
   name         String
   passwordHash String?
   role         Role      @default(CUSTOMER)
+  permissions  Permission[] @default([])
   emailVerified DateTime?
   phoneVerified DateTime?
   image        String?
@@ -42,6 +58,7 @@ model User {
   subscriptions Subscription[]
   loyaltyLedger LoyaltyTransaction[]
   scansPerformed ScanLog[]            @relation("ScannedBy")
+  productsDelivered BookingProductLine[] @relation("DeliveredBy")
   accounts      Account[]
   sessions      Session[]
 
@@ -118,6 +135,7 @@ model Cinema {
   priceRules  PriceRule[]
   promoCodes  PromoCode[]
   staff       User[]
+  products    Product[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -497,8 +515,10 @@ model Booking {
   showtime   Showtime @relation(fields: [showtimeId], references: [id], onDelete: Restrict)
 
   subtotal Int // somme des billets avant remise
-  discount Int @default(0)
-  total    Int
+  discount Int @default(0) // remise du code promo, sur les billets seulement
+  // Somme des produits (snacks, boissons, accessoires), hors remise.
+  productsTotal Int @default(0)
+  total    Int // subtotal - discount + productsTotal
 
   promoCodeId String?
   promoCode   PromoCode? @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
@@ -515,6 +535,7 @@ model Booking {
   seatHolds     SeatHold[]
   loyaltyLedger LoyaltyTransaction[]
   ticketLines   BookingTicketLine[]
+  productLines  BookingProductLine[]
   notifications NotificationLog[]
 
   createdAt DateTime @default(now())
@@ -585,6 +606,70 @@ model Ticket {
   @@unique([showtimeId, seatId])
   @@index([bookingId])
   @@map("tickets")
+}
+
+// ---------------------------------------------------------------------------
+// Produits vendus avec les billets (snacks, boissons, accessoires)
+// ---------------------------------------------------------------------------
+
+enum ProductCategory {
+  SNACK // pop-corn, confiseries
+  DRINK
+  MENU // formule groupee, ex. pop-corn + boisson
+  ACCESSORY // lunettes 3D, masque, goodies
+  OTHER
+}
+
+model Product {
+  id          String          @id @default(cuid())
+  name        String // "Pop-corn moyen"
+  description String?
+  category    ProductCategory @default(SNACK)
+  price       Int // FCFA
+  imageUrl    String?
+
+  // Null : vendu dans tous les sites. Sinon, seulement dans ce cinema.
+  cinemaId String?
+  cinema   Cinema? @relation(fields: [cinemaId], references: [id], onDelete: Cascade)
+
+  // Null : stock non suivi. Sinon, decremente a chaque commande payee et
+  // le produit disparait de la vente a zero.
+  stock     Int?
+  active    Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  lines BookingProductLine[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, sortOrder])
+  @@map("products")
+}
+
+// Produit achete dans une commande, fige au moment du paiement.
+// Le nom et le prix sont recopies : modifier ou supprimer le produit ensuite
+// ne change rien a ce que le client a paye ni a ce qu'on doit lui remettre.
+model BookingProductLine {
+  id        String  @id @default(cuid())
+  bookingId String
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  name      String
+  unitPrice Int
+  quantity  Int
+
+  // Remise au client au comptoir : une seule fois, et on sait qui l'a faite.
+  deliveredAt   DateTime?
+  deliveredById String?
+  deliveredBy   User?     @relation("DeliveredBy", fields: [deliveredById], references: [id], onDelete: SetNull)
+
+  @@unique([bookingId, productId])
+  @@index([bookingId])
+  @@map("booking_product_lines")
 }
 
 // ---------------------------------------------------------------------------

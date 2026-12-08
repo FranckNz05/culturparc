@@ -1,6 +1,13 @@
 import Link from "next/link";
-import { requireRole } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { redirect } from "next/navigation";
+import {
+  can,
+  firstAllowedPage,
+  getStaffAccess,
+  redirectOutsider,
+  scopedCinemaId,
+} from "@/lib/permissions";
 import { formatFcfa, formatTime } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +30,33 @@ function Kpi({
   );
 }
 
-export default async function AdminDashboard() {
-  const session = await requireRole("MANAGER");
-  const cinemaFilter =
-    session?.user.role === "MANAGER" && session.user.cinemaId
-      ? { cinemaId: session.user.cinemaId }
-      : {};
+export default async function AdminDashboard({
+  searchParams,
+}: PageProps<"/admin">) {
+  const access = await getStaffAccess();
+  if (!access) return redirectOutsider("/admin");
+
+  const { refuse } = await searchParams;
+
+  // Le tableau de bord montre les recettes : il suit l'acces Commandes. Les
+  // autres comptes sont orientes vers leur premiere page autorisee.
+  if (!can(access, "COMMANDES")) {
+    const target = firstAllowedPage(access);
+    if (target) redirect(target);
+
+    return (
+      <div className="mx-auto max-w-xl rounded-xl border border-warning/40 bg-warning/10 p-6 text-sm text-warning">
+        <p className="font-medium">Aucun acces n&apos;est ouvert sur votre compte.</p>
+        <p className="mt-1 text-warning/90">
+          Demandez a un administrateur de vous attribuer les acces dont vous
+          avez besoin.
+        </p>
+      </div>
+    );
+  }
+
+  const scope = scopedCinemaId(access);
+  const cinemaFilter = scope ? { cinemaId: scope } : {};
 
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
@@ -89,6 +117,15 @@ export default async function AdminDashboard() {
           Activite du jour et prochaines seances.
         </p>
       </div>
+
+      {refuse && (
+        <p
+          role="alert"
+          className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
+        >
+          Cette page ne fait pas partie de vos acces.
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Recette du jour" value={formatFcfa(paidToday._sum.total ?? 0)} />

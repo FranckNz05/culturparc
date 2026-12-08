@@ -1,28 +1,38 @@
-import { redirect } from "next/navigation";
 import Link from "next/link";
-import { requireRole } from "@/auth";
+import { can, getStaffAccess, redirectOutsider } from "@/lib/permissions";
+import type { Permission } from "@/generated/prisma/enums";
 import { Logo } from "@/components/logo";
 
 export const dynamic = "force-dynamic";
 
-const NAV = [
-  { href: "/admin", label: "Tableau de bord" },
-  { href: "/admin/seances", label: "Seances" },
-  { href: "/admin/films", label: "Films" },
-  { href: "/admin/salles", label: "Salles et plans" },
-  { href: "/admin/sites", label: "Sites et villes" },
-  { href: "/admin/tarifs", label: "Tarifs" },
-  { href: "/admin/utilisateurs", label: "Comptes" },
+// Chaque entree suit un acces du compte ; "Comptes" et "Sites" (ouverture
+// d'une ville) restent aux administrateurs. Les pages verifient elles-memes
+// leur acces : masquer un lien ne protege rien.
+const NAV: { href: string; label: string; permission: Permission | "ADMIN" }[] = [
+  { href: "/admin", label: "Tableau de bord", permission: "COMMANDES" },
+  { href: "/admin/controle", label: "Controle et retrait", permission: "CONTROLE" },
+  { href: "/admin/commandes", label: "Commandes et paiements", permission: "COMMANDES" },
+  { href: "/admin/seances", label: "Seances", permission: "SEANCES" },
+  { href: "/admin/films", label: "Films", permission: "FILMS" },
+  { href: "/admin/produits", label: "Produits", permission: "PRODUITS" },
+  { href: "/admin/salles", label: "Salles et plans", permission: "SALLES" },
+  { href: "/admin/sites", label: "Sites et villes", permission: "SALLES" },
+  { href: "/admin/tarifs", label: "Tarifs", permission: "TARIFS" },
+  { href: "/admin/utilisateurs", label: "Comptes et acces", permission: "ADMIN" },
 ];
 
 export default async function AdminLayout({
   children,
 }: LayoutProps<"/admin">) {
-  const session = await requireRole("MANAGER");
+  const access = await getStaffAccess();
 
-  if (!session) {
-    redirect("/connexion?callbackUrl=/admin");
+  if (!access) {
+    return redirectOutsider("/admin");
   }
+
+  const nav = NAV.filter((item) =>
+    item.permission === "ADMIN" ? access.isAdmin : can(access, item.permission),
+  );
 
   return (
     <div className="flex min-h-screen flex-col bg-ink-950">
@@ -38,7 +48,7 @@ export default async function AdminLayout({
 
           <div className="ml-auto flex items-center gap-3 text-sm">
             <span className="hidden text-ink-300 sm:inline">
-              {session.user.name}
+              {access.name}
             </span>
             <Link href="/" className="text-ink-300 hover:text-brand-400">
               Voir le site
@@ -48,7 +58,7 @@ export default async function AdminLayout({
 
         <nav className="border-t border-ink-800">
           <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 py-2 scrollbar-slim">
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}

@@ -48,8 +48,12 @@ export function MediaField({
         <span className="text-[11px] uppercase tracking-wider text-ink-400">
           ou
         </span>
+        {/* type="text" et non "url" : un media deja televerse a une adresse
+            relative (/api/medias/...), que la validation du navigateur
+            refuserait et qui bloquerait l'envoi du formulaire de modification. */}
         <input
-          type="url"
+          type="text"
+          inputMode="url"
           name={`${name}Url`}
           defaultValue={currentUrl ?? ""}
           placeholder={urlPlaceholder}

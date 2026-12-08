@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRole } from "@/auth";
+import { requirePermission } from "@/lib/permissions";
 import { scanTicket } from "@/lib/scan";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
-  const session = await requireRole("STAFF");
+  const session = await requirePermission("CONTROLE");
 
   if (!session) {
     return NextResponse.json(
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
   const outcome = await scanTicket({
     code: parsed.data.code,
-    scannedById: session.user.id,
+    scannedById: session.userId,
     expectedShowtimeId: parsed.data.showtimeId,
     device: request.headers.get("user-agent")?.slice(0, 120) ?? undefined,
   });

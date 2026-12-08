@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { requirePagePermission } from "@/lib/permissions";
 import { SeatEditor, type EditableSeat } from "./seat-editor";
 import { AuditoriumActions } from "./auditorium-actions";
 
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function AuditoriumPlanPage({
   params,
 }: PageProps<"/admin/salles/[id]">) {
+  await requirePagePermission("SALLES");
   const { id } = await params;
 
   const auditorium = await prisma.auditorium.findUnique({

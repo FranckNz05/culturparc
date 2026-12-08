@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { requireRole } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePagePermission } from "@/lib/permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toggleSite } from "./actions";
@@ -9,12 +9,12 @@ import { NewAuditoriumForm, NewSiteForm, SiteActions } from "./site-forms";
 export const dynamic = "force-dynamic";
 
 export default async function SitesAdminPage() {
-  const session = await requireRole("MANAGER");
-  const isAdmin = session?.user.role === "ADMIN";
+  const access = await requirePagePermission("SALLES");
+  const isAdmin = access.isAdmin;
 
   const cinemas = await prisma.cinema.findMany({
     where:
-      !isAdmin && session?.user.cinemaId ? { id: session.user.cinemaId } : {},
+      !isAdmin && access.cinemaId ? { id: access.cinemaId } : {},
     include: {
       auditoriums: {
         include: {

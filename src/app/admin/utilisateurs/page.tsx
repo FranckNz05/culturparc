@@ -1,15 +1,16 @@
-import { requireRole } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/permissions";
 import { Badge } from "@/components/ui/badge";
-import { NewUserForm, ResetPasswordForm } from "./user-forms";
+import { AccessForm, NewUserForm, ResetPasswordForm } from "./user-forms";
+import { PERMISSIONS } from "@/lib/permission-list";
 import { updateUserRole } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 const ROLE_LABELS: Record<string, string> = {
   CUSTOMER: "Client",
-  STAFF: "Controle d'acces",
-  MANAGER: "Responsable",
+  STAFF: "Personnel",
+  MANAGER: "Responsable de site",
   ADMIN: "Administrateur",
 };
 
@@ -26,7 +27,7 @@ const selectClass =
 export default async function UsersAdminPage() {
   // Reserve aux administrateurs : creer un compte ou changer un role engage
   // l'acces au back-office, pas seulement la programmation d'un site.
-  const session = await requireRole("ADMIN");
+  const session = await requireAdmin();
   if (!session) {
     return (
       <div className="rounded-xl border border-warning/40 bg-warning/10 p-6 text-sm text-warning">
@@ -51,7 +52,7 @@ export default async function UsersAdminPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="font-display text-3xl text-ink-50">Comptes du personnel</h1>
+        <h1 className="font-display text-3xl text-ink-50">Comptes et acces</h1>
         <p className="mt-1 text-sm text-ink-300">
           {users.length} compte{users.length > 1 ? "s" : ""} avec acces au
           back-office ou au controle d&apos;acces.
@@ -68,12 +69,13 @@ export default async function UsersAdminPage() {
               <th className="px-4 py-3">Email</th>
               <th className="px-4 py-3">Role</th>
               <th className="px-4 py-3">Site</th>
+              <th className="px-4 py-3">Acces</th>
               <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-ink-800 bg-ink-900">
             {users.map((user) => {
-              const isSelf = user.id === session.user.id;
+              const isSelf = user.id === session.userId;
 
               return (
                 <tr key={user.id}>
@@ -126,6 +128,37 @@ export default async function UsersAdminPage() {
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-ink-300">
                     {user.cinema ? `${user.cinema.name}` : "-"}
+                  </td>
+                  <td className="min-w-64 px-4 py-3">
+                    {user.role === "ADMIN" ? (
+                      <span className="text-xs text-success">Tous les acces</span>
+                    ) : user.role === "CUSTOMER" ? (
+                      <span className="text-xs text-ink-400">Aucun</span>
+                    ) : (
+                      <details>
+                        <summary className="cursor-pointer select-none list-none">
+                          <span className="flex flex-wrap gap-1">
+                            {user.permissions.length === 0 ? (
+                              <Badge tone="danger">Aucun acces</Badge>
+                            ) : (
+                              PERMISSIONS.filter((p) =>
+                                user.permissions.includes(p.key),
+                              ).map((p) => (
+                                <Badge key={p.key} tone="outline">
+                                  {p.label}
+                                </Badge>
+                              ))
+                            )}
+                            <span className="ml-1 self-center text-xs text-brand-400 hover:underline">
+                              Modifier
+                            </span>
+                          </span>
+                        </summary>
+                        <div className="mt-3">
+                          <AccessForm userId={user.id} permissions={user.permissions} />
+                        </div>
+                      </details>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <ResetPasswordForm userId={user.id} userName={user.name} />

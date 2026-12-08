@@ -15,6 +15,20 @@ export interface SeatLineData {
   prices: Record<string, number>;
 }
 
+export interface ProductData {
+  id: string;
+  name: string;
+  description: string | null;
+  categoryLabel: string;
+  price: number;
+  imageUrl: string | null;
+  /** Stock restant ; null quand il n'est pas suivi. */
+  maxQuantity: number | null;
+}
+
+/** Plafond par produit, aligne sur la verification du serveur. */
+const MAX_PER_PRODUCT = 20;
+
 export interface TicketTypeData {
   id: string;
   code: string;
@@ -71,11 +85,15 @@ export function CheckoutForm({
   seatLines,
   ticketTypes,
   defaultTicketTypeId,
+  products,
+  initialQuantities,
 }: {
   reference: string;
   seatLines: SeatLineData[];
   ticketTypes: TicketTypeData[];
   defaultTicketTypeId: string;
+  products: ProductData[];
+  initialQuantities: Record<string, number>;
 }) {
   const [state, formAction] = useActionState<CheckoutState, FormData>(
     confirmAndPay,
@@ -96,6 +114,27 @@ export function CheckoutForm({
       ),
     [seatLines, selectedTypes],
   );
+
+  const [quantities, setQuantities] = useState<Record<string, number>>(
+    initialQuantities,
+  );
+
+  const productsTotal = useMemo(
+    () =>
+      products.reduce((sum, p) => sum + p.price * (quantities[p.id] ?? 0), 0),
+    [products, quantities],
+  );
+
+  const productCount = Object.values(quantities).reduce((a, b) => a + b, 0);
+  const total = subtotal + productsTotal;
+
+  function changeQuantity(product: ProductData, delta: number) {
+    setQuantities((prev) => {
+      const limit = Math.min(MAX_PER_PRODUCT, product.maxQuantity ?? MAX_PER_PRODUCT);
+      const next = Math.max(0, Math.min(limit, (prev[product.id] ?? 0) + delta));
+      return { ...prev, [product.id]: next };
+    });
+  }
 
   // Preselection d'apres le numero saisi, que le client reste libre de changer.
   const suggested = payerPhone ? detectOperator(payerPhone) : "UNKNOWN";
@@ -162,6 +201,105 @@ export function CheckoutForm({
           </p>
         )}
       </section>
+
+      {/* ----------------------------------------------------------------
+          Snacks, boissons et accessoires
+          ---------------------------------------------------------------- */}
+      {products.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="font-display text-xl text-ink-50">
+              Snacks et accessoires
+            </h2>
+            <p className="mt-1 text-sm text-ink-300">
+              Facultatif. Ils vous seront remis au comptoir sur presentation de
+              votre code de commande.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {products.map((product) => {
+              const quantity = quantities[product.id] ?? 0;
+              const limit = Math.min(
+                MAX_PER_PRODUCT,
+                product.maxQuantity ?? MAX_PER_PRODUCT,
+              );
+
+              return (
+                <div
+                  key={product.id}
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl border p-3 transition-colors",
+                    quantity > 0
+                      ? "border-brand-500 bg-brand-500/10"
+                      : "border-ink-700 bg-ink-900",
+                  )}
+                >
+                  <input
+                    type="hidden"
+                    name={`product_${product.id}`}
+                    value={quantity}
+                  />
+
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-800 text-[10px] uppercase tracking-wider text-ink-400">
+                    {product.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={product.imageUrl}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      product.categoryLabel
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-ink-50">
+                      {product.name}
+                    </p>
+                    {product.description && (
+                      <p className="truncate text-xs text-ink-400">
+                        {product.description}
+                      </p>
+                    )}
+                    <p className="mt-0.5 text-sm font-semibold text-brand-400">
+                      {formatFcfa(product.price)}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => changeQuantity(product, -1)}
+                      disabled={quantity === 0}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-ink-600 text-lg text-ink-100 hover:border-brand-500 disabled:opacity-30"
+                      aria-label={`Retirer un ${product.name}`}
+                    >
+                      &minus;
+                    </button>
+                    <span
+                      className="w-6 text-center text-sm font-semibold text-ink-50"
+                      aria-live="polite"
+                    >
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => changeQuantity(product, 1)}
+                      disabled={quantity >= limit}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-ink-600 text-lg text-ink-100 hover:border-brand-500 disabled:opacity-30"
+                      aria-label={`Ajouter un ${product.name}`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* ----------------------------------------------------------------
           Coordonnees
@@ -246,7 +384,7 @@ export function CheckoutForm({
             Operateur
           </legend>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {PROVIDERS.map((p) => {
               const checked = effectiveProvider === p.value;
               return (
@@ -287,17 +425,33 @@ export function CheckoutForm({
           Total et validation
           ---------------------------------------------------------------- */}
       <section className="space-y-4 rounded-xl border border-ink-700 bg-ink-900 p-5">
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-ink-300">
-            {seatLines.length} place{seatLines.length > 1 ? "s" : ""}
-          </span>
+        <dl className="space-y-1.5 text-sm">
+          <div className="flex justify-between text-ink-300">
+            <dt>
+              {seatLines.length} place{seatLines.length > 1 ? "s" : ""}
+            </dt>
+            <dd>{formatFcfa(subtotal)}</dd>
+          </div>
+          {productCount > 0 && (
+            <div className="flex justify-between text-ink-300">
+              <dt>
+                {productCount} produit{productCount > 1 ? "s" : ""}
+              </dt>
+              <dd>{formatFcfa(productsTotal)}</dd>
+            </div>
+          )}
+        </dl>
+
+        <div className="flex items-center justify-between border-t border-ink-700 pt-3">
+          <span className="text-sm text-ink-300">Total</span>
           <span className="font-display text-3xl text-brand-400">
-            {formatFcfa(subtotal)}
+            {formatFcfa(total)}
           </span>
         </div>
 
         <p className="text-xs text-ink-400">
-          Une remise eventuelle sera appliquee apres verification du code promo.
+          Une remise eventuelle sur les billets sera appliquee apres verification
+          du code promo.
         </p>
 
         {state.error && (
@@ -309,7 +463,7 @@ export function CheckoutForm({
           </p>
         )}
 
-        <SubmitButton total={subtotal} />
+        <SubmitButton total={total} />
       </section>
     </form>
   );

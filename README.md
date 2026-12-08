@@ -48,7 +48,12 @@ Le site repond sur http://localhost:3000.
 | Role | Email | Mot de passe |
 | --- | --- | --- |
 | Administrateur | admin@cultureparc.cg | CultureParc2026! |
-| Controle d'acces | controle@cultureparc.cg | CultureParc2026! |
+| Controle et retrait (comptoir) | controle@cultureparc.cg | CultureParc2026! |
+| Programmation (films, seances) | programmation@cultureparc.cg | CultureParc2026! |
+
+Les acces du personnel se reglent compte par compte dans **Administration >
+Comptes et acces** : chaque compte n'ouvre que les pages cochees (controle,
+commandes, seances, films, produits, tarifs, salles). Un administrateur a tout.
 
 ### Sans Docker
 
